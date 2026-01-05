@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pixel Girls - Triple Raid</title>
+    <style>
+        body { background: #050510; color: #fff; font-family: sans-serif; text-align: center; margin: 0; padding: 10px; }
+        .area { background: #111125; padding: 15px; border-radius: 15px; border: 2px solid #ff0055; margin-bottom: 15px; box-shadow: 0 0 10px rgba(255,0,85,0.3); }
+        .money-box { background: #222; padding: 8px 20px; border-radius: 20px; border: 1px solid #00d4ff; display: inline-block; margin-bottom: 10px; color: #00d4ff; font-weight: bold; }
+        svg { shape-rendering: crispEdges; display: block; margin: 0 auto; }
+        .hp-bar-bg { width: 100%; height: 12px; background: #333; border-radius: 6px; margin: 8px 0; overflow: hidden; }
+        .hp-bar-fill { height: 100%; background: #00ff88; width: 100%; transition: 0.3s; }
+        .char-card { width: 85px; padding: 8px; border-radius: 10px; background: #222; border: 2px solid #444; display: inline-block; margin: 5px; cursor: pointer; transition: 0.2s; vertical-align: top; }
+        .char-card.ssr { border-color: #ffcc00; box-shadow: 0 0 10px #ffcc00; }
+        .char-card.zr { border-color: #ffffff; box-shadow: 0 0 15px #ffffff55; background: #000; }
+        .char-card.selected { border-color: #00ff88; transform: translateY(-5px); }
+        .type-tag { font-size: 10px; padding: 1px 4px; border-radius: 3px; color: #000; font-weight: bold; }
+        .fire { background: #ff4444; } .water { background: #4488ff; } .wind { background: #44ff88; }
+        .none { background: #888; color: #fff; }
+        .ability-tag { font-size: 9px; color: #ffcc00; display: block; margin-top: 2px; }
+        .btn { background: #ff0055; border: none; color: white; padding: 12px 24px; border-radius: 30px; font-weight: bold; cursor: pointer; }
+        .btn:disabled { background: #444; color: #888; cursor: default; }
+        .boost-btn { background: #00ff88; color: #000; font-size: 12px; padding: 8px 15px; }
+        #log { font-size: 13px; height: 55px; color: #00ff88; margin: 10px 0; display: flex; align-items: center; justify-content: center; line-height: 1.2; }
+    </style>
+</head>
+<body>
+    <div class="area" style="border-color:#00d4ff">
+        <div class="money-box">💰 GOLD: <span id="money">1500</span></div><br>
+        <button class="btn" style="background:#00d4ff; color:#000;" id="trainBtn" onclick="earnMoney()">🔥 修行で稼ぐ (+100G)</button>
+    </div>
+    <div class="area">
+        <div id="bossName" style="color:#ff4444; font-size:18px; font-weight:bold;">Loading...</div>
+        <div id="bossVisual" style="margin:10px auto;"></div>
+        <div class="hp-bar-bg"><div id="bossHp" class="hp-bar-fill" style="background:#ff4444;"></div></div>
+        <div id="party-slots" style="display:flex; justify-content:center; gap:10px; min-height:80px;"></div>
+        <div class="hp-bar-bg"><div id="playerHp" class="hp-bar-fill"></div></div>
+        <div id="log">藍染ナナの「鉄壁」で魔王の攻撃を凌ごう！</div>
+        <div style="display:flex; justify-content:center; gap:10px; margin-top:15px;">
+            <button id="boostBtn" class="btn boost-btn" onclick="buyBoost()">💉 戦力増強 (500G)</button>
+            <button class="btn" id="battleBtn" onclick="startBattle()" style="width:50%;" disabled>出撃する！</button>
+        </div>
+    </div>
+    <div class="area" style="border-color:#ffcc00">
+        <button class="btn" onclick="gacha(1)">1回(100G)</button>
+        <button class="btn" onclick="gacha(10)" style="background:#ffcc00; color:#000;">10連(1000G)</button>
+    </div>
+    <h3>💖 仲間たち（レア度順）</h3>
+    <div id="partyList"></div>
+
+<script>
+    let money = 1500, bossStep = 0, loopCount = 1, myGirls = [], selectedIds = [];
+    let boostLevel = 0;
+    const types = ["fire", "water", "wind"];
+    const typeNames = { fire: "🔥火", water: "💧水", wind: "🍃風", none: "⚪無" };
+    const rarityOrder = { "ZR": 4, "SSR": 3, "R": 2, "N": 1 };
+
+    const bosses = [
+        { name: "門番のスライム", hp: 400, atk: 30, type: "water", color: "#4488ff" },
+        { name: "四天王：風の騎士", hp: 1200, atk: 70, type: "wind", color: "#44ff88" },
+        { name: "四天王：地の巨兵", hp: 2500, atk: 150, type: "fire", color: "#aa6622" },
+        { name: "四天王：水の歌姫", hp: 4500, atk: 220, type: "water", color: "#00ccff" },
+        { name: "四天王：火の暴君", hp: 7000, atk: 300, type: "fire", color: "#ff4400" },
+        { name: "氷の女王", hp: 10000, atk: 380, type: "water", color: "#aaddff" },
+        { name: "黄金の龍", hp: 15000, atk: 400, type: "wind", color: "#ffcc00" },
+        { name: "終焉の魔王", hp: 30000, atk: 450, type: "fire", color: "#f00" }
+    ];
+
+    const ssrCharacters = [
+        { n: "扇カレン", c: "#ff4444", e: "#ffaaaa", t: "fire" },
+        { n: "竜崎レイ", c: "#4444ff", e: "#00ffff", t: "water" },
+        { n: "美寺ハル", c: "#ffff44", e: "#ff8800", t: "wind" },
+        { n: "北斗マヤ", c: "#ff8800", e: "#fff", t: "fire", ability: "二連撃", atkRange: [2000, 2500] },
+        { n: "藍染ナナ", c: "#8800ff", e: "#fff", t: "water", ability: "鉄壁", atkRange: [1000, 1500] },
+        { n: "舞川ユキ", c: "#00cc00", e: "#fff", t: "wind", ability: "回復", atkRange: [0, 0] }
+    ];
+
+    function drawGirl(hairColor, eyeColor, rarity) {
+        let border = "";
+        if(rarity === "SSR") border = '<rect x="1" y="1" width="14" height="14" fill="none" stroke="#ffcc00" stroke-width="0.5" />';
+        if(rarity === "ZR") border = '<rect x="1" y="1" width="14" height="14" fill="none" stroke="#fff" stroke-width="1" />';
+        return `<svg viewBox="0 0 16 16" width="64" height="64">${border}<rect x="4" y="5" width="8" height="8" fill="${hairColor}" /><rect x="6" y="10" width="4" height="5" fill="#fff" /><rect x="5" y="12" width="6" height="3" fill="#fff" /><rect x="5" y="4" width="6" height="7" fill="#ffe0bd" /><rect x="4" y="3" width="8" height="3" fill="${hairColor}" /><rect x="4" y="6" width="1" height="4" fill="${hairColor}" /><rect x="11" y="6" width="1" height="4" fill="${hairColor}" /><rect x="6" y="7" width="1" height="1" fill="${eyeColor}" /><rect x="9" y="7" width="1" height="1" fill="${eyeColor}" /></svg>`;
+    }
+
+    function earnMoney() {
+        money += 100; updateUI();
+        const b = document.getElementById("trainBtn");
+        b.disabled = true; b.innerText = "休息中...";
+        setTimeout(() => { b.disabled = false; b.innerText = "🔥 修行で稼ぐ (+100G)"; }, 1000);
+    }
+
+    function buyBoost() {
+        if(money >= 500) { money -= 500; boostLevel++; updateUI(); }
+    }
+
+    function generateChar() {
+        const rand = Math.random();
+        if(rand < 0.005) return { name: "虚", rarity: "ZR", atk: 3500 + Math.floor(Math.random()*1501), type: "none", color: "#000", eye: "#fff", id: Math.random() };
+        if(rand < 0.035) {
+            const t = ssrCharacters[Math.floor(Math.random() * ssrCharacters.length)];
+            const atk = t.atkRange ? t.atkRange[0] + Math.floor(Math.random()*(t.atkRange[1]-t.atkRange[0]+1)) : 1500 + Math.floor(Math.random()*501);
+            return { name: t.n, rarity:"SSR", atk: atk, type: t.t, color: t.c, eye: t.e, ability: t.ability, id: Math.random() };
+        }
+        const name = (["佐藤","鈴木","高橋","田中","伊藤"])[Math.floor(Math.random()*5)] + (["結衣","陽葵","凛","芽依","紬"])[Math.floor(Math.random()*5)];
+        const rarity = rand < 0.25 ? "R" : "N";
+        const atk = rarity === "R" ? 350 + Math.floor(Math.random()*251) : 100 + Math.floor(Math.random()*101);
+        return { name: name, rarity: rarity, atk: atk, type: types[Math.floor(Math.random()*3)], color: `hsl(${Math.random()*360}, 50%, 50%)`, eye: "#000", id: Math.random() };
+    }
+
+    function gacha(count) {
+        if(money < count * 100) return alert("お金が足りないよ！");
+        money -= count * 100;
+        for(let i=0; i<count; i++) { myGirls.push(generateChar()); }
+        updateUI(); updatePartyList();
+    }
+
+    function updatePartyList() {
+        const list = document.getElementById("partyList");
+        list.innerHTML = "";
+        myGirls.sort((a,b) => {
+            if (rarityOrder[b.rarity] !== rarityOrder[a.rarity]) {
+                return rarityOrder[b.rarity] - rarityOrder[a.rarity];
+            }
+            return b.atk - a.atk;
+        }).forEach(char => {
+            const card = document.createElement("div");
+            card.className = `char-card ${char.rarity.toLowerCase()} ${selectedIds.includes(char.id) ? 'selected' : ''}`;
+            const abilityText = char.ability ? `<span class="ability-tag">${char.ability}</span>` : "";
+            card.innerHTML = `<span class="type-tag ${char.type}">${typeNames[char.type]}</span><br>${drawGirl(char.color, char.eye, char.rarity)}<strong style="font-size:10px;">${char.name}</strong>${abilityText}<span style="color:#00d4ff; font-weight:bold; font-size:10px;">ATK ${char.atk}</span>`;
+            card.onclick = () => toggleSelect(char);
+            list.appendChild(card);
+        });
+    }
+
+    function toggleSelect(char) {
+        const idx = selectedIds.indexOf(char.id);
+        if(idx > -1) selectedIds.splice(idx, 1);
+        else if(selectedIds.length < 3) selectedIds.push(char.id);
+        updateUI(); updatePartyList();
+    }
+
+    function updateUI() {
+        document.getElementById("money").innerText = money;
+        const bData = bosses[bossStep];
+        document.getElementById("bossName").innerHTML = `<span class="type-tag ${bData.type}">${typeNames[bData.type]}</span> ${bData.name}${loopCount > 1 ? ' Lv.'+loopCount : ''}`;
+        document.getElementById("bossVisual").innerHTML = `<svg viewBox="0 0 16 16" width="80" height="80"><rect x="2" y="2" width="12" height="12" fill="${bData.color}" /><rect x="5" y="5" width="2" height="2" fill="#fff" /><rect x="9" y="5" width="2" height="2" fill="#fff" /></svg>`;
+        const slots = document.getElementById("party-slots");
+        slots.innerHTML = "";
+        selectedIds.forEach(id => {
+            const c = myGirls.find(g => g.id === id);
+            slots.innerHTML += `<div>${drawGirl(c.color, c.eye, c.rarity)}<br><span class="type-tag ${c.type}">${typeNames[c.type]}</span></div>`;
+        });
+        document.getElementById("battleBtn").disabled = selectedIds.length !== 3;
+        const boostBtn = document.getElementById("boostBtn");
+        boostBtn.innerText = boostLevel > 0 ? `💥 強化中 x${boostLevel}` : "💉 戦力増強 (500G)";
+        boostBtn.disabled = (money < 500);
+    }
+
+    async function startBattle() {
+        const bData = bosses[bossStep];
+        const bMaxHp = bData.hp * loopCount, bAtk = bData.atk * loopCount, pMaxHp = 2000;
+        let bHp = bMaxHp, pHp = pMaxHp, turn = 0;
+        const party = selectedIds.map(id => myGirls.find(g => g.id === id));
+        document.getElementById("battleBtn").disabled = true;
+        document.getElementById("boostBtn").disabled = true;
+
+        const totalBoost = Math.pow(1.5, boostLevel);
+        // ナナがいれば「鉄壁」で0.5倍
+        const reduction = party.some(p => p.name === "藍染ナナ") ? 0.5 : 1.0;
+
+        while(bHp > 0 && pHp > 0) {
+            turn++;
+            let char = party[(turn-1) % 3];
+            if(char.ability === "回復") {
+                let heal = 300 + Math.floor(Math.random()*301);
+                pHp = Math.min(pMaxHp, pHp + heal);
+                document.getElementById("log").innerHTML = `${char.name}の癒やし！<br>プレイヤーのHPが${heal}回復した！`;
+                document.getElementById("playerHp").style.width = (pHp/pMaxHp)*100 + "%";
+                await new Promise(r => setTimeout(r, 600));
+            }
+            let attackCount = char.ability === "二連撃" ? 2 : 1;
+            for(let i=0; i<attackCount; i++) {
+                if(char.atk > 0) {
+                    let dmgMult = totalBoost;
+                    const isStrong = char.type !== "none" && ((char.type==="fire" && bData.type==="wind") || (char.type==="wind" && bData.type==="water") || (char.type==="water" && bData.type==="fire"));
+                    if(isStrong) dmgMult *= 1.5;
+                    let finalDmg = Math.floor(char.atk * dmgMult);
+                    bHp -= finalDmg;
+                    document.getElementById("log").innerHTML = `${char.name}の攻撃！<br>${finalDmg}ダメージ！`;
+                    document.getElementById("bossHp").style.width = Math.max(0, (bHp/bMaxHp)*100) + "%";
+                    await new Promise(r => setTimeout(r, 400));
+                }
+                if(bHp <= 0) break;
+            }
+            if(bHp <= 0) break;
+
+            let finalBossDmg = Math.floor(bAtk * reduction);
+            pHp -= finalBossDmg;
+            document.getElementById("log").innerHTML = `${bData.name}の反撃！<br>${reduction < 1 ? '🛡️藍染ナナの【鉄壁】発動！ ' : ''}${finalBossDmg}ダメージ！`;
+            document.getElementById("playerHp").style.width = Math.max(0, (pHp/pMaxHp)*100) + "%";
+            await new Promise(r => setTimeout(r, 600));
+        }
+
+        if(bHp <= 0) {
+            alert("勝利！！"); money += 2000 * loopCount; bossStep++;
+            if(bossStep >= bosses.length) { loopCount++; bossStep = 0; }
+        } else { alert("敗北..."); }
+        boostLevel = 0;
+        document.getElementById("bossHp").style.width = "100%";
+        document.getElementById("playerHp").style.width = "100%";
+        updateUI();
+    }
+    updateUI();
+</script>
+</body>
+</html>
